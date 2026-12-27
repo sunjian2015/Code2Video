@@ -1,4 +1,9 @@
 {
+    "my_model": {
+        "base_url": "http://localhost:8000/v1",
+        "api_key": "your-key",
+        "model": "Qwen3.8-27B"
+    },
     "gemini": {
         "base_url": "...",
         "api_version": "2024-03-01-preview",

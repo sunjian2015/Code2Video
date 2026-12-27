@@ -45,6 +45,7 @@ class RunConfig:
     use_feedback: bool = True
     use_assets: bool = True
     api: Callable = None
+    critic_api: Callable = None
     feedback_rounds: int = 2
     iconfinder_api_key: str = ""
     max_code_token_length: int = 10000
@@ -70,6 +71,7 @@ class TeachingVideoAgent:
         self.use_feedback = cfg.use_feedback
         self.use_assets = cfg.use_assets
         self.API = cfg.api
+        self.critic_api = cfg.critic_api or request_my_model_critic
         self.feedback_rounds = cfg.feedback_rounds
         self.iconfinder_api_key = cfg.iconfinder_api_key
         self.max_code_token_length = cfg.max_code_token_length
@@ -87,7 +89,7 @@ class TeachingVideoAgent:
         self.assets_dir.mkdir(exist_ok=True)
 
         """3. ScopeRefine & Anchor Visual"""
-        self.scope_refine_fixer = ScopeRefineFixer(api, self.max_code_token_length)
+        self.scope_refine_fixer = ScopeRefineFixer(self.API, self.max_code_token_length)
         self.extractor = GridPositionExtractor()
 
         """4. External Database"""
@@ -123,7 +125,7 @@ class TeachingVideoAgent:
 
     def _request_video_api_and_track_tokens(self, prompt, video_path):
         """Wraps video API requests and accumulates token usage automatically"""
-        response, usage = request_gemini_video_img(prompt=prompt, video_path=video_path, image_path=self.GRID_IMG_PATH)
+        response, usage = self.critic_api(prompt=prompt, video_path=video_path, image_path=self.GRID_IMG_PATH)
 
         if usage:
             self.token_usage["prompt_tokens"] += usage.get("prompt_tokens", 0)
@@ -411,7 +413,11 @@ class TeachingVideoAgent:
             has_layout_issues, suggested_improvements = False, []
             try:
                 data = json.loads(feedback_content)
-                lay = data.get("layout", {})
+                if not isinstance(data, dict) or not isinstance(data.get("layout"), dict):
+                    raise ValueError("Critic response is missing the layout object")
+                lay = data["layout"]
+                if "has_issues" not in lay or not isinstance(lay.get("improvements"), list):
+                    raise ValueError("Critic response is missing layout assessment fields")
                 has_layout_issues = bool(lay.get("has_issues", False))
                 for it in lay.get("improvements", []) or []:
                     if isinstance(it, dict):
@@ -419,6 +425,8 @@ class TeachingVideoAgent:
                         sol = str(it.get("solution", "")).strip()
                         if prob or sol:
                             suggested_improvements.append(f"[LAYOUT] Problem: {prob}; Solution: {sol}")
+                if has_layout_issues and not suggested_improvements:
+                    raise ValueError("Critic reported layout issues without actionable improvements")
 
             except json.JSONDecodeError:
                 print(f"⚠️ {self.learning_topic} JSON parse failed, fallback to keyword analysis")
@@ -431,11 +439,14 @@ class TeachingVideoAgent:
                 if not suggested_improvements:
                     for sol in re.findall(r"Solution\s*:\s*(.+)", feedback_content, flags=re.IGNORECASE):
                         suggested_improvements.append(f"[LAYOUT] Problem: ; Solution: {sol.strip()}")
+                if not suggested_improvements:
+                    raise ValueError("Critic response is neither valid layout JSON nor actionable feedback")
+                has_layout_issues = True
 
             return has_layout_issues, suggested_improvements
 
         try:
-            response = request_gemini_video_img(prompt=analysis_prompt, video_path=video_path, image_path=self.GRID_IMG_PATH)
+            response = self._request_video_api_and_track_tokens(prompt=analysis_prompt, video_path=video_path)
             feedback_content = extract_answer_from_response(response)
             has_layout_issues, suggested_improvements = _parse_layout(feedback_content)
             feedback = VideoFeedback(
@@ -450,13 +461,7 @@ class TeachingVideoAgent:
 
         except Exception as e:
             print(f"❌ {self.learning_topic} MLLM analysis failed: {str(e)}")
-            return VideoFeedback(
-                section_id=section.id,
-                video_path=video_path,
-                has_issues=False,
-                suggested_improvements=[],
-                raw_response=f"Error: {str(e)}",
-            )
+            raise
 
     def optimize_with_feedback(self, section: Section, feedback: VideoFeedback) -> bool:
         """Optimize the code based on feedback from the MLLM"""
@@ -809,6 +814,7 @@ def run_Code2Video(
 
 def get_api_and_output(API_name):
     mapping = {
+        "my-model": (request_my_model_token, "MyModel"),
         "gpt-41": (request_gpt41_token, "Chatgpt41"),
         "claude": (request_claude_token, "CLAUDE"),
         "gpt-5": (request_gpt5_token, "Chatgpt5"),
@@ -822,15 +828,23 @@ def get_api_and_output(API_name):
         raise ValueError("Invalid API model name")
 
 
+def get_critic_api(name):
+    return {
+        "my-model": request_my_model_critic,
+        "gemini": request_gemini_video_img_token,
+    }[name]
+
+
 def build_and_parse_args():
     parser = argparse.ArgumentParser()
     # TODO: Core hyperparameters
     parser.add_argument(
         "--API",
         type=str,
-        choices=["gpt-41", "claude", "gpt-5", "gpt-4o", "gpt-o4mini", "Gemini"],
-        default="gpt-41",
+        choices=["my-model", "gpt-41", "claude", "gpt-5", "gpt-4o", "gpt-o4mini", "Gemini"],
+        default="my-model",
     )
+    parser.add_argument("--critic_api", choices=["my-model", "gemini"], default="my-model")
     parser.add_argument(
         "--folder_prefix",
         type=str,
@@ -891,6 +905,7 @@ if __name__ == "__main__":
 
     cfg = RunConfig(
         api=api,
+        critic_api=get_critic_api(args.critic_api),
         iconfinder_api_key=args.iconfinder_api_key,
         use_feedback=args.use_feedback,
         use_assets=args.use_assets,
