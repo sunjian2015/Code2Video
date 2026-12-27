@@ -83,18 +83,27 @@ pip install -r requirements.txt
 ```
 这里是 Manim Community v0.19.0 的[官方安装指南](https://docs.manim.community/en/stable/installation.html)，以帮助您正确设置环境。
 
-### 2. 配置 LLM API 密钥
+### 2. 配置模型 API
 
-请在 `api_config.json` 文件中填入您的 **API key**。
+在 `src/api_config.json` 中配置模型服务。当前默认 `my_model` 是 OpenAI 兼容接口：
+
+```json
+"my_model": {
+  "base_url": "http://localhost:8000/v1",
+  "api_key": "your-key",
+  "model": "Qwen3.8-27B"
+}
+```
+
+`model` 必须与**你的推理服务实际暴露的模型 ID** 一致；上述名称是按本地部署约定填写，项目不会自动下载或启动模型。可用 `MY_MODEL_BASE_URL`、`MY_MODEL_API_KEY`、`MY_MODEL_MODEL` 环境变量覆盖这些值。请不要把真实密钥提交到 Git（现有 `api_config.json` 可能已被 Git 跟踪）。
 
 * **LLM API**:
-  * 运行 Planner 和 Coder 所需。
-  * 使用 **Claude-4-Opus** 可获得最佳的 Manim 代码质量。
-  * 使用 **ChatGPT-4.1** 亦具有不错的生成表现。
+  * Planner、Coder 与代码报错修复默认使用 `--API my-model`；可改用其他支持的文本模型。
 * **VLM API**:
-  * 运行 Critic 所需。
-  * 为优化布局和美学，请提供 **Gemini API key**。
-  * 使用 **gemini-2.5-pro-preview-05-06** 可获得最佳质量。
+  * Critic 默认使用 `--critic_api my-model`，与 Planner/Coder 复用 `my_model` 配置。程序直接读取本地 MP4，以 `data:video/mp4;base64,...` 的 `video_url` 输入发送视频，并以 `image_url` 发送 `GRID.png` 参考图，**不再预先抽帧**。
+  * 自部署服务必须支持 Chat Completions 中的 `video_url`（含 base64 data URL）和 `image_url` 多模态输入；模型支持视频不代表当前部署接口一定接受此格式，需在实际服务上验证。较大视频的请求体也可能超过服务限制。
+  * 如果本地服务不支持此接口，可传 `--critic_api gemini` 并配置 `gemini` 的 `base_url`、`api_version`、`api_key`、`model`；或传 `--no_feedback` 关闭 Critic。Gemini 路径仍使用原有的视频与参考图请求格式。
+  * 脚本默认开启 `--use_feedback`；若直接执行 `python agent.py`，请显式加上此参数才能运行 Critic。Critic 调用或 JSON 解析失败时会报错并保留当前已渲染的视频，不会把失败当作“无布局问题”。
 * **视觉素材 API**:
   * 为丰富视频内容，请从 [IconFinder](https://www.iconfinder.com/account/applications) 获取并设置 `ICONFINDER_API_KEY`。
 
@@ -114,7 +123,8 @@ sh run_agent_single.sh --knowledge_point "Linear transformations and matrices"
 
 **`run_agent_single.sh` 内部重要参数:**
 
-* `API`: 指定使用的 LLM。
+* `API`: 指定 Planner/Coder 使用的 LLM。
+* `CRITIC_API`: 指定 Critic，默认为 `my-model`，可选 `gemini`；也可在脚本调用时追加 `--critic_api gemini` 覆盖。
 * `FOLDER_PREFIX`: 输出文件夹的前缀 (例如, `TEST-single`)。
 * `KNOWLEDGE_POINT`: 目标概念，例如 `"Linear transformations and matrices"`。
 
@@ -132,7 +142,8 @@ sh run_agent.sh
 
 **`run_agent.sh` 内部重要参数:**
 
-* `API`: 指定使用的 LLM。
+* `API`: 指定 Planner/Coder 使用的 LLM。
+* `CRITIC_API`: 指定 Critic（`my-model` 或 `gemini`）。
 * `FOLDER_PREFIX`: 输出文件夹的前缀 (例如, `TEST-LIST`)。
 * `MAX_CONCEPTS`: 要运行的概念数量 (`-1` 表示全部)。
 * `PARALLEL_GROUP_NUM`: 并行运行的组数。

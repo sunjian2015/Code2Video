@@ -8,7 +8,8 @@ ENTRY=agent.py
 # -------------------------------------------------------------
 
 # Common defaults (if not overridden by command line)
-API="gpt-41"
+API="my-model"
+CRITIC_API="my-model"
 FOLDER_PREFIX="TEST-single"
 
 # Hyperparameters
@@ -34,6 +35,7 @@ fi
 
 exec "$PY" "$ENTRY" \
   --API "$API" \
+  --critic_api "$CRITIC_API" \
   --folder_prefix "$FOLDER_PREFIX" \
   --use_feedback \
   --use_assets \

@@ -221,17 +221,27 @@ pip install -r requirements.txt
 
 Here is the [official installation guide](https://docs.manim.community/en/stable/installation.html) for [Manim Community v0.19.0](https://www.manim.community/), to help everyone correctly set up the environment.
 
-### 2. Configure LLM API Keys
+### 2. Configure Model APIs
 
-Fill in your **API credentials** in `api_config.json`.
+Configure your server in `src/api_config.json`. The default `my_model` entry uses an OpenAI-compatible endpoint:
+
+```json
+"my_model": {
+  "base_url": "http://localhost:8000/v1",
+  "api_key": "your-key",
+  "model": "Qwen3.8-27B"
+}
+```
+
+Set `model` to the **exact model ID exposed by your inference server**. This value follows the local deployment's naming convention; the project does not download or start the model. `MY_MODEL_BASE_URL`, `MY_MODEL_API_KEY`, and `MY_MODEL_MODEL` environment variables override the corresponding values. Do not commit real credentials (`api_config.json` may already be tracked by Git).
 
 * **LLM API**: 
-  * Required for Planner & Coder.
-  * Best Manim code quality achieved with **Claude-4-Opus**.
+  * Planner, Coder, and code-error repair default to `--API my-model`; other supported text models remain selectable.
 * **VLM API**:
-  * Required for Planner Critic.
-  * For layout and aesthetics optimization, provide **Gemini API key**.
-  * Best quality achieved with **gemini-2.5-pro-preview-05-06**.
+  * Critic defaults to `--critic_api my-model` and shares the `my_model` configuration. It reads the local MP4 and sends it directly as a `video_url` with a `data:video/mp4;base64,...` URL, alongside `GRID.png` as an `image_url`. It no longer samples frames on the client.
+  * Your inference server must accept Chat Completions multimodal `video_url` (including a base64 data URL) and `image_url` inputs. Model-level video support does not guarantee that a particular deployment exposes this request format; verify it against your server. Large videos may exceed its request-size limits.
+  * If the local server does not support this interface, use `--critic_api gemini` and configure the `gemini` API endpoint/version/key/model, or disable Critic with `--no_feedback`. The Gemini route retains its existing video-plus-image request format.
+  * The scripts enable `--use_feedback`; when calling `python agent.py` directly, add that flag to run Critic. Critic request/JSON parsing failures are logged and keep the current rendered video rather than being treated as "no layout issues."
 
 * **Visual Assets API**:
 
@@ -253,7 +263,8 @@ sh run_agent_single.sh --knowledge_point "Linear transformations and matrices"
 
 **Important parameters inside `run_agent_single.sh`:**
 
-* `API`: specify which LLM to use.
+* `API`: select the Planner/Coder LLM.
+* `CRITIC_API`: select `my-model` (default) or `gemini`; append `--critic_api gemini` when running the script to override it.
 * `FOLDER_PREFIX`: output folder prefix (e.g., `TEST-single`).
 * `KNOWLEDGE_POINT`: target concept, e.g. `"Linear transformations and matrices"`.
 
@@ -271,7 +282,8 @@ sh run_agent.sh
 
 **Important parameters inside `run_agent.sh`:**
 
-* `API`: specify which LLM to use.
+* `API`: select the Planner/Coder LLM.
+* `CRITIC_API`: select the Critic (`my-model` or `gemini`).
 * `FOLDER_PREFIX`: name prefix for saving output folders (e.g., `TEST-LIST`).
 * `MAX_CONCEPTS`: number of concepts to include (`-1` means all).
 * `PARALLEL_GROUP_NUM`: number of groups to run in parallel.

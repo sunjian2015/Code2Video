@@ -5,8 +5,9 @@ PY=python3
 ENTRY=agent.py
 
 # Common defaults
-# choices=["gpt-41", "claude", "gpt-5", "gpt-4o", "gpt-o4mini", "Gemini"]
-API="gpt-41"
+# choices=["my-model", "gpt-41", "claude", "gpt-5", "gpt-4o", "gpt-o4mini", "Gemini"]
+API="my-model"
+CRITIC_API="my-model"
 FOLDER_PREFIX="TEST-LIST"
 
 # Hyperparameters
@@ -23,6 +24,7 @@ MAX_CONCEPTS=-1
 # 3) Multi-learning topic mode
 exec "$PY" "$ENTRY" \
   --API "$API" \
+  --critic_api "$CRITIC_API" \
   --folder_prefix "$FOLDER_PREFIX" \
   --use_feedback \
   --use_assets \

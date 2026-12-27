@@ -24,6 +24,72 @@ def generate_log_id():
     return f"tkb{int(time.time() * 1000)}"
 
 
+def request_my_model_token(prompt, max_tokens=10000, max_retries=3):
+    """Request an OpenAI-compatible self-hosted chat model."""
+    client = OpenAI(
+        base_url=cfg("my_model", "base_url"),
+        api_key=cfg("my_model", "api_key"),
+    )
+    usage_info = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+
+    for attempt in range(max_retries):
+        try:
+            completion = client.chat.completions.create(
+                model=cfg("my_model", "model"),
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=max_tokens,
+            )
+            if completion.usage:
+                usage_info["prompt_tokens"] = completion.usage.prompt_tokens
+                usage_info["completion_tokens"] = completion.usage.completion_tokens
+                usage_info["total_tokens"] = completion.usage.total_tokens
+            return completion, usage_info
+        except Exception as e:
+            if attempt == max_retries - 1:
+                print(f"Self-hosted model request failed after {max_retries} attempts: {e}")
+                return None, usage_info
+            delay = (2 ** (attempt + 1)) * 0.1 + random.random() * 0.1
+            print(f"Self-hosted model request failed: {e}. Retrying in {delay:.2f}s...")
+            time.sleep(delay)
+
+    return None, usage_info
+
+
+def request_my_model_critic(prompt, video_path, image_path, max_tokens=10000, max_retries=3):
+    """Send an MP4 and the grid reference directly to the self-hosted VLM."""
+    with open(video_path, "rb") as video_file:
+        video_url = f"data:video/mp4;base64,{base64.b64encode(video_file.read()).decode('ascii')}"
+    with open(image_path, "rb") as image_file:
+        grid_url = f"data:image/png;base64,{base64.b64encode(image_file.read()).decode('ascii')}"
+
+    content = [
+        {"type": "text", "text": prompt},
+        {"type": "video_url", "video_url": {"url": video_url}},
+        {"type": "text", "text": "Reference image: GRID.png (visual anchor grid)."},
+        {"type": "image_url", "image_url": {"url": grid_url}},
+    ]
+    client = OpenAI(base_url=cfg("my_model", "base_url"), api_key=cfg("my_model", "api_key"))
+    usage_info = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    for attempt in range(max_retries):
+        try:
+            completion = client.chat.completions.create(
+                model=cfg("my_model", "model"),
+                messages=[{"role": "user", "content": content}],
+                max_tokens=max_tokens,
+            )
+            if completion.usage:
+                usage_info["prompt_tokens"] = completion.usage.prompt_tokens
+                usage_info["completion_tokens"] = completion.usage.completion_tokens
+                usage_info["total_tokens"] = completion.usage.total_tokens
+            return completion, usage_info
+        except Exception as e:
+            if attempt == max_retries - 1:
+                raise RuntimeError(f"Self-hosted Critic failed after {max_retries} attempts") from e
+            delay = (2 ** (attempt + 1)) * 0.1 + random.random() * 0.1
+            print(f"Self-hosted Critic request failed: {e}. Retrying in {delay:.2f}s...")
+            time.sleep(delay)
+
+
 def request_claude(prompt, log_id=None, max_tokens=16384, max_retries=3):
     base_url = cfg("claude", "base_url")
     api_key = cfg("claude", "api_key")
